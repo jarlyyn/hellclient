@@ -8,12 +8,13 @@ import (
 )
 
 type Timer struct {
-	Locker     sync.RWMutex
-	Data       *world.Timer
-	Timer      *time.Timer
-	OnFire     func(*world.Timer)
-	active     bool
-	generation uint64
+	Locker               sync.RWMutex
+	Data                 *world.Timer
+	Timer                *time.Timer
+	OnFire               func(*world.Timer)
+	onFireWithGeneration func(*world.Timer, uint64)
+	active               bool
+	generation           uint64
 }
 
 func (t *Timer) onFire(generation uint64) {
@@ -28,7 +29,11 @@ func (t *Timer) onFire(generation uint64) {
 		t.active = false
 	}
 	t.Locker.Unlock()
-	t.OnFire(&data)
+	if t.onFireWithGeneration != nil {
+		t.onFireWithGeneration(&data, generation)
+	} else {
+		t.OnFire(&data)
+	}
 	t.Locker.Lock()
 	defer t.Locker.Unlock()
 	if t.active && t.generation == generation {

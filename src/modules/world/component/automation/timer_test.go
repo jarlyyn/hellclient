@@ -104,6 +104,87 @@ func TestTimersRemoveDuringCallback(t *testing.T) {
 	}
 }
 
+func TestOneShotStaleCallbackKeepsCurrentTimer(t *testing.T) {
+	for _, operation := range []string{"update", "replace", "restart"} {
+		t.Run(operation, func(t *testing.T) {
+			timers := NewTimers()
+			fired := make(chan struct{}, 1)
+			timers.OnFire = func(*world.Timer) { fired <- struct{}{} }
+			data := &world.Timer{ID: "test", Name: "timer", Enabled: true, OneShot: true, Hour: 1}
+			if !timers.AddTimer(data, false) {
+				t.Fatal("could not add timer")
+			}
+			t.Cleanup(timers.Flush)
+			original := timers.All[data.ID]
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			done := make(chan struct{})
+			original.Locker.Lock()
+			generation := original.generation
+			original.Timer.Stop()
+			callback := original.onFireWithGeneration
+			original.onFireWithGeneration = func(data *world.Timer, generation uint64) {
+				close(entered)
+				<-release
+				callback(data, generation)
+			}
+			original.Locker.Unlock()
+			go func() {
+				original.onFire(generation)
+				close(done)
+			}()
+			waitTimerTest(t, entered)
+
+			switch operation {
+			case "update":
+				updated := *data
+				updated.Hour = 2
+				if timers.DoUpdateTimer(&updated) != world.UpdateOK {
+					t.Fatal("could not update timer")
+				}
+			case "replace":
+				if !timers.RemoveTimer(data.ID) || !timers.AddTimer(&world.Timer{ID: data.ID, Name: data.Name, Enabled: true, OneShot: true, Hour: 2}, false) {
+					t.Fatal("could not replace timer")
+				}
+			case "restart":
+				if !timers.EnableTimerByName(data.PrefixedName(), false) || !timers.EnableTimerByName(data.PrefixedName(), true) {
+					t.Fatal("could not restart timer")
+				}
+			}
+			close(release)
+			waitTimerTest(t, done)
+			if timers.GetTimer(data.ID) == nil {
+				t.Fatal("stale callback removed the current timer")
+			}
+			select {
+			case <-fired:
+				t.Fatal("stale callback fired")
+			default:
+			}
+		})
+	}
+}
+
+func TestOneShotCurrentCallbackRemovesTimer(t *testing.T) {
+	timers := NewTimers()
+	fired := make(chan struct{}, 1)
+	timers.OnFire = func(*world.Timer) { fired <- struct{}{} }
+	if !timers.AddTimer(&world.Timer{ID: "test", Enabled: true, OneShot: true, Hour: 1}, false) {
+		t.Fatal("could not add timer")
+	}
+	t.Cleanup(timers.Flush)
+	timer := timers.All["test"]
+	timer.Locker.Lock()
+	generation := timer.generation
+	timer.Timer.Stop()
+	timer.Locker.Unlock()
+	timer.onFire(generation)
+	waitTimerTest(t, fired)
+	if timers.GetTimer("test") != nil {
+		t.Fatal("one-shot timer was not removed")
+	}
+}
+
 func TestSetTimerGroupRemovesOldIndex(t *testing.T) {
 	timers := NewTimers()
 	data := &world.Timer{ID: "test", Name: "timer", Group: "old"}

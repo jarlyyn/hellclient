@@ -16,12 +16,13 @@ type Timers struct {
 	OnFire    func(*world.Timer)
 }
 
-func (t *Timers) TimerCallback(timer *world.Timer) {
+func (t *Timers) timerCallback(source *Timer, timer *world.Timer, generation uint64) {
 	t.Locker.Lock()
 	onfire := t.OnFire
 	ti := *timer
-	if ti.OneShot {
-		t.removeTimer(ti.ID)
+	if ti.OneShot && t.unloadTimerIfCurrent(ti.ID, source, generation) == nil {
+		t.Locker.Unlock()
+		return
 	}
 	t.Locker.Unlock()
 	onfire(&ti)
@@ -29,8 +30,10 @@ func (t *Timers) TimerCallback(timer *world.Timer) {
 }
 func (t *Timers) createTimer(ti *world.Timer) *Timer {
 	result := &Timer{
-		Data:   ti,
-		OnFire: t.TimerCallback,
+		Data: ti,
+	}
+	result.onFireWithGeneration = func(data *world.Timer, generation uint64) {
+		t.timerCallback(result, data, generation)
 	}
 	return result
 }
@@ -96,8 +99,19 @@ func (t *Timers) removeTimer(id string) bool {
 }
 
 func (t *Timers) unloadTimer(id string) *Timer {
+	return t.unloadTimerIfCurrent(id, nil, 0)
+}
+
+// The caller holds t.Locker. When expected is non-nil, remove only the timer
+// and schedule generation that produced the callback.
+func (t *Timers) unloadTimerIfCurrent(id string, expected *Timer, generation uint64) *Timer {
 	ti, ok := t.All[id]
-	if !ok {
+	if !ok || (expected != nil && ti != expected) {
+		return nil
+	}
+	ti.Locker.Lock()
+	defer ti.Locker.Unlock()
+	if expected != nil && ti.generation != generation {
 		return nil
 	}
 	delete(t.All, id)
@@ -121,7 +135,7 @@ func (t *Timers) unloadTimer(id string) *Timer {
 	if ti.Data.Temporary {
 		delete(t.Temporary, ti.Data.ID)
 	}
-	ti.Stop()
+	ti.stop()
 	return ti
 }
 func (t *Timers) RemoveTimer(id string) bool {
