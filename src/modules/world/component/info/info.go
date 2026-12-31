@@ -103,7 +103,7 @@ func (i *Info) onNewLine(b *bus.Bus, line *world.Line) {
 	defer i.Lock.Unlock()
 	i.Lines = i.Lines.Next()
 	i.Lines.Value = line
-	if line.Type == world.LineTypeReal {
+	if line.Type == world.LineTypeReal && i.Recent != nil {
 		i.Recent = i.Recent.Next()
 		i.Recent.Value = line
 	}
@@ -129,11 +129,14 @@ func (i *Info) AddHistory(b *bus.Bus, cmd string) {
 		newhistory = newhistory[len(newhistory)-limit:]
 	}
 	i.History = newhistory
-	i.CurrentHistories(b)
+	i.publishHistories(b, i.getHistories())
 }
 func (i *Info) GetRecentLines(count int) []*world.Line {
 	i.Lock.Lock()
 	defer i.Lock.Unlock()
+	if i.Recent == nil {
+		return []*world.Line{}
+	}
 	if count < 0 {
 		count = 0
 	}
@@ -171,21 +174,28 @@ func (i *Info) getHistories() []string {
 func (i *Info) GetHistories(b *bus.Bus) []string {
 	i.Lock.Lock()
 	defer i.Lock.Unlock()
-	i.CurrentHistories(b)
-	return i.getHistories()
+	histories := i.getHistories()
+	i.publishHistories(b, append([]string{}, histories...))
+	return histories
 }
 func (i *Info) FlushHistories(b *bus.Bus) {
 	i.Lock.Lock()
 	defer i.Lock.Unlock()
 	i.History = make([]string, b.GetMaxHistory())
-	i.CurrentHistories(b)
+	i.publishHistories(b, i.getHistories())
 }
 func (i *Info) CurrentHistories(b *bus.Bus) {
+	i.Lock.RLock()
+	histories := i.getHistories()
+	i.Lock.RUnlock()
+	i.publishHistories(b, histories)
+}
+func (i *Info) publishHistories(b *bus.Bus, histories []string) {
 	go func() {
 		if b == nil {
 			return
 		}
-		b.RaiseHistoriesEvent(i.getHistories())
+		b.RaiseHistoriesEvent(histories)
 	}()
 }
 

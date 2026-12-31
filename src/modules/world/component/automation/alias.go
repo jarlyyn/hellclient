@@ -185,6 +185,7 @@ func (a *Alias) SetOption(name string, val string) (bool, bool) {
 		return false, false
 	case "sequence":
 		a.Data.Sequence = world.FromStringInt(val)
+		return true, true
 	case "variable":
 		a.Data.Variable = val
 		return true, true

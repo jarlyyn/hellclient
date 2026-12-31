@@ -17,6 +17,7 @@ func newLuaInitializer(b *bus.Bus) *lua51plugin.Initializer {
 	i.Entry = "main.lua"
 	i.Modules = []*herbplugin.Module{
 		lua51plugin.ModuleOpenlib,
+		ModulePathGuard,
 		ModuleConstsSendTo,
 		ModuleConstsTimerFlag,
 		ModuleConstsAliasFlag,
@@ -310,17 +311,20 @@ func (e *LuaEngine) Call(b *bus.Bus, fn lua.LValue, args ...lua.LValue) lua.LVal
 	defer e.Locker.Unlock()
 	L := e.Plugin.LState
 	if L == nil {
-		return nil
+		return lua.LNil
 	}
-	if fn.Type() == lua.LTNil {
-		return nil
+	if fn == nil || fn.Type() == lua.LTNil {
+		return lua.LNil
 	}
+	top := L.GetTop()
+	defer L.SetTop(top)
 	if err := L.CallByParam(lua.P{
 		Fn:      fn,
-		NRet:    0,
+		NRet:    1,
 		Protect: true,
 	}, args...); err != nil {
 		b.HandleScriptError(err)
+		return lua.LNil
 	}
 	return L.Get(-1)
 }

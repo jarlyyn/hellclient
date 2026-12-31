@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"modules/world/bus"
+	"modules/world/component/script/pathguard"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,17 @@ import (
 type TextStream struct {
 	File   *os.File
 	Closer func()
+	reader *bufio.Reader
+}
+
+func (t *TextStream) getReader() *bufio.Reader {
+	if t.File == nil {
+		panic(errors.New("textstream closed"))
+	}
+	if t.reader == nil {
+		t.reader = bufio.NewReader(t.File)
+	}
+	return t.reader
 }
 
 func (t *TextStream) Close(call goja.FunctionCall, r *goja.Runtime) goja.Value {
@@ -35,11 +47,11 @@ func (t *TextStream) Read(call goja.FunctionCall, r *goja.Runtime) goja.Value {
 	}
 	characters := int(call.Argument(0).ToInteger())
 	buf := make([]byte, characters)
-	_, err := t.File.Read(buf)
-	if err != nil {
+	n, err := io.ReadFull(t.getReader(), buf)
+	if err != nil && err != io.ErrUnexpectedEOF {
 		panic(err)
 	}
-	return r.ToValue(string(buf))
+	return r.ToValue(string(buf[:n]))
 }
 func (t *TextStream) Skip(call goja.FunctionCall, r *goja.Runtime) goja.Value {
 	t.Read(call, r)
@@ -50,7 +62,7 @@ func (t *TextStream) ReadLine(call goja.FunctionCall, r *goja.Runtime) goja.Valu
 	if t.File == nil {
 		panic(errors.New("textstream closed"))
 	}
-	reader := bufio.NewReader(t.File)
+	reader := t.getReader()
 	result := ""
 	for {
 		buf, prefix, err := reader.ReadLine()
@@ -72,7 +84,7 @@ func (t *TextStream) ReadAll(call goja.FunctionCall, r *goja.Runtime) goja.Value
 	if t.File == nil {
 		panic(errors.New("textstream closed"))
 	}
-	buf, err := io.ReadAll(t.File)
+	buf, err := io.ReadAll(t.getReader())
 	if err != nil {
 		panic(err)
 	}
@@ -143,6 +155,7 @@ func (o *FileSystemObject) closeAll() {
 	defer o.Locker.Unlock()
 	for _, v := range o.opened {
 		v.File.Close()
+		v.File = nil
 	}
 	o.opened = map[string]*TextStream{}
 }
@@ -156,23 +169,26 @@ func (o *FileSystemObject) close(id string) {
 	}
 }
 func (o *FileSystemObject) open(fn string, mode int, create bool, r *goja.Runtime) goja.Value {
-	o.Locker.Lock()
-	defer o.Locker.Unlock()
-	fn = strings.Replace(fn, "\\", "//", -1)
 	var flag int
-	fmode := util.DefaultFileMode
 	switch mode {
-	case 1:
+	case 0, 1:
 		flag = os.O_RDONLY
 	case 2:
-		flag = os.O_WRONLY
+		flag = os.O_WRONLY | os.O_TRUNC
 	case 8:
-		fmode = fmode | os.ModeAppend
+		flag = os.O_WRONLY | os.O_APPEND
+	default:
+		panic(fmt.Errorf("unsupported text stream mode %d", mode))
 	}
 	if create {
 		flag = flag | os.O_CREATE
 	}
-	f, err := os.OpenFile(fn, flag, fmode)
+	return o.openFile(fn, flag, r)
+}
+func (o *FileSystemObject) openFile(fn string, flag int, r *goja.Runtime) goja.Value {
+	o.Locker.Lock()
+	defer o.Locker.Unlock()
+	f, err := os.OpenFile(fn, flag, util.DefaultFileMode)
 	if err != nil {
 		panic(err)
 	}
@@ -187,7 +203,8 @@ func (o *FileSystemObject) open(fn string, mode int, create bool, r *goja.Runtim
 	return ts.Convert(r)
 }
 func (o *FileSystemObject) validatePath(p string) string {
-	fn := o.plugin.PluginOptions().GetLocation().MustCleanInsidePath(p)
+	p = strings.ReplaceAll(p, "\\", string(filepath.Separator))
+	fn := pathguard.Resolve(o.plugin.PluginOptions().GetLocation().Path, p)
 	if fn == "" {
 		panic(herbplugin.NewUnauthorizePathError(p))
 	}
@@ -207,8 +224,14 @@ func (o *FileSystemObject) CreateFolder(call goja.FunctionCall, r *goja.Runtime)
 }
 func (o *FileSystemObject) CreateTextFile(call goja.FunctionCall, r *goja.Runtime) goja.Value {
 	fn := o.validatePath(call.Argument(0).String())
-	create := call.Argument(1).ToBoolean()
-	return o.open(fn, 0, create, r)
+	flag := os.O_WRONLY | os.O_CREATE
+	overwrite := call.Argument(1)
+	if goja.IsUndefined(overwrite) || overwrite.ToBoolean() {
+		flag |= os.O_TRUNC
+	} else {
+		flag |= os.O_EXCL
+	}
+	return o.openFile(fn, flag, r)
 }
 func (o *FileSystemObject) DeleteFile(call goja.FunctionCall, r *goja.Runtime) goja.Value {
 	panic(errors.New("FileSystemObject.DeleteFile not supported"))

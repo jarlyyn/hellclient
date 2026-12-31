@@ -11,6 +11,7 @@ import (
 	"modules/version"
 	"modules/world"
 	"modules/world/bus"
+	"modules/world/component/script/pathguard"
 	"os"
 	"path"
 	"path/filepath"
@@ -646,15 +647,7 @@ func (a *API) MustCheckHome() {
 	}
 }
 func (a *API) MustCleanHomeFileInsidePath(name string) string {
-	home := a.Bus.GetScriptHome()
-	name = herbplugin.MustCleanPath(home, name)
-	if name == "" {
-		return name
-	}
-	if !strings.HasPrefix(name, home) {
-		return ""
-	}
-	return name
+	return pathguard.Resolve(a.Bus.GetScriptHome(), name)
 }
 func (a *API) HasHomeFile(p herbplugin.Plugin, name string) bool {
 	a.MustCheckHome()
@@ -724,14 +717,7 @@ func (a *API) MustCleanModFileInsidePath(name string) string {
 		return ""
 	}
 	modpath := filepath.Join(a.Bus.GetModPath(), sid+".mod")
-	name = herbplugin.MustCleanPath(modpath, name)
-	if name == "" {
-		return name
-	}
-	if !strings.HasPrefix(name, modpath) {
-		return ""
-	}
-	return name
+	return pathguard.Resolve(modpath, name)
 }
 
 func (a *API) HasModFile(p herbplugin.Plugin, name string) bool {
@@ -773,14 +759,7 @@ func (a *API) MustCleanSharedFileInsidePath(name string) string {
 		return ""
 	}
 	modpath := filepath.Join(a.Bus.GetSharedPath(), sid)
-	name = herbplugin.MustCleanPath(modpath, name)
-	if name == "" {
-		return name
-	}
-	if !strings.HasPrefix(name, modpath) {
-		return ""
-	}
-	return name
+	return pathguard.Resolve(modpath, name)
 }
 func (a *API) MakeSharedFolder(p herbplugin.Plugin, name string) bool {
 	a.MustCheckHome()
@@ -839,7 +818,7 @@ func (a *API) WriteSharedFile(p herbplugin.Plugin, name string, body []byte) {
 
 func (a *API) HasFile(p herbplugin.Plugin, name string) bool {
 	o := p.PluginOptions()
-	filename := o.GetLocation().MustCleanInsidePath(name)
+	filename := pathguard.Resolve(o.GetLocation().Path, name)
 	if filename == "" {
 		panic(fmt.Errorf("read %s not allowed", name))
 	}
@@ -854,7 +833,7 @@ func (a *API) HasFile(p herbplugin.Plugin, name string) bool {
 }
 func (a *API) ReadFile(p herbplugin.Plugin, name string) string {
 	o := p.PluginOptions()
-	filename := o.GetLocation().MustCleanInsidePath(name)
+	filename := pathguard.Resolve(o.GetLocation().Path, name)
 	if filename == "" {
 		panic(fmt.Errorf("read %s not allowed", name))
 	}

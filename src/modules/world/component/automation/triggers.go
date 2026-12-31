@@ -295,8 +295,25 @@ func (a *Triggers) SetTriggerOption(name string, option string, value string) (b
 	if tr == nil {
 		return false, false, false
 	}
+	oldName := tr.Data.Name
+	oldGroup := tr.Data.Group
+	if option == "name" && value != "" {
+		other := a.Named[world.PrefixedName(value, tr.Data.ByUser())]
+		if other != nil && other != tr {
+			return false, true, true
+		}
+	}
 	result, ok := tr.SetOption(option, value)
 	if result && ok {
+		if oldName != "" && oldName != tr.Data.Name {
+			delete(a.Named, world.PrefixedName(oldName, tr.Data.ByUser()))
+		}
+		if oldGroup != "" && oldGroup != tr.Data.Group {
+			delete(a.Grouped[oldGroup], tr.Data.ID)
+			if len(a.Grouped[oldGroup]) == 0 {
+				delete(a.Grouped, oldGroup)
+			}
+		}
 		a.unloadTrigger(tr.Data.ID)
 		a.loadTrigger(tr)
 	}

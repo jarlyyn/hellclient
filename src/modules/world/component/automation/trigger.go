@@ -225,6 +225,7 @@ func (t *Trigger) SetOption(name string, val string) (bool, bool) {
 		return true, true
 	case "sequence":
 		t.Data.Sequence = world.FromStringInt(val)
+		return true, true
 	case "sound":
 		return true, true
 	case "sound_if_inactive":

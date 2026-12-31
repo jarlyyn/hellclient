@@ -10,11 +10,11 @@ import (
 	"modules/world/component/script/v8engine"
 
 	"modules/world/component/script/luaengine"
+	"modules/world/component/script/pathguard"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
@@ -61,11 +61,24 @@ type ScriptOptions struct {
 }
 
 func (o *ScriptOptions) MustAuthorizePath(path string) bool {
-	path = filepath.Clean(path)
-	if strings.HasPrefix(path, o.Home) || strings.HasPrefix(path, o.ModPath) {
+	if path == "" {
+		return false
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	if pathguard.Resolve(o.Home, path) != "" || pathguard.Resolve(o.ModPath, path) != "" {
 		return true
 	}
-	return o.PlainOptions.MustAuthorizePath(path)
+	if o.PlainOptions != nil && o.Trusted != nil {
+		for _, trusted := range o.Trusted.Paths {
+			if pathguard.Resolve(trusted, path) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Script) GetMapper() *mapper.Mapper {
@@ -104,9 +117,8 @@ func (s *Script) reloadPermissions(b *bus.Bus) {
 	s.Options.PlainOptions = opt
 }
 func (s *Script) PluginOptions(b *bus.Bus) herbplugin.Options {
-	var modpath = ""
 	home := b.GetScriptHome()
-	modpath = filepath.Join(modpath, b.GetScriptID())
+	modpath := filepath.Join(b.GetModPath(), b.GetScriptID()+".mod")
 	s.Locker.Lock()
 	defer s.Locker.Unlock()
 	s.Options = &ScriptOptions{
