@@ -154,7 +154,7 @@ func (c *Config) GetParamComments() map[string]string {
 	for k := range c.Data.ParamComments {
 		result[k] = c.Data.ParamComments[k]
 	}
-	return c.Data.ParamComments
+	return result
 }
 
 func (c *Config) GetScriptID() string {

@@ -552,7 +552,7 @@ func (t *Titan) HandleCmdDeleteAlias(world string, id string) {
 		itemtype := t.GetAliasType(world, id)
 		w.DoDeleteAlias(id)
 		if itemtype != nil && *itemtype {
-			go t.AutoSaveWorld(id)
+			go t.AutoSaveWorld(world)
 		}
 	}
 }
@@ -624,7 +624,7 @@ func (t *Titan) HandleCmdDeleteTrigger(world string, id string) {
 		itemtype := t.GetTriggerType(world, id)
 		w.DoDeleteTrigger(id)
 		if itemtype != nil && *itemtype {
-			go t.AutoSaveWorld(id)
+			go t.AutoSaveWorld(world)
 		}
 	}
 }
@@ -698,7 +698,7 @@ func (t *Titan) HandleCmdDeleteTimer(world string, id string) {
 		itemtype := t.GetTimerType(world, id)
 		w.DoDeleteTimer(id)
 		if itemtype != nil && *itemtype {
-			go t.AutoSaveWorld(id)
+			go t.AutoSaveWorld(world)
 		}
 
 	}

@@ -44,3 +44,32 @@ func TestFlushResumesIdleLockedCommands(t *testing.T) {
 		t.Fatalf("unexpected sent commands: %v", sent)
 	}
 }
+
+func TestStaleTimerDoesNotSendNewCommands(t *testing.T) {
+	for _, reset := range []string{"flush", "delay update"} {
+		t.Run(reset, func(t *testing.T) {
+			q := New()
+			var sent []string
+			b := &bus.Bus{
+				GetQueueDelay:   func() int { return 60000 },
+				DoMetronomeSend: func(cmd *world.Command) { sent = append(sent, cmd.Message) },
+			}
+			q.Append(b, &world.Command{Message: "old"})
+			oldGeneration := q.generation
+			if reset == "flush" {
+				q.Flush(b, true)
+				q.Append(b, &world.Command{Message: "new"})
+			} else {
+				q.onDelayUpdate(b)
+			}
+			q.afterDelay(b, oldGeneration)
+			if len(sent) != 0 || !q.Pending || q.List.Len() != 1 {
+				t.Fatalf("stale callback changed queue: sent=%v pending=%v length=%d", sent, q.Pending, q.List.Len())
+			}
+			q.afterDelay(b, q.generation)
+			if len(sent) != 1 || q.Pending || q.List.Len() != 0 {
+				t.Fatalf("current callback failed: sent=%v pending=%v length=%d", sent, q.Pending, q.List.Len())
+			}
+		})
+	}
+}

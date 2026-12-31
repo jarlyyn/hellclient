@@ -63,6 +63,8 @@ func (conn *Conn) InstallTo(b *bus.Bus) {
 	b.BindCloseEvent(conn, conn.Stop)
 }
 func (conn *Conn) C() chan int {
+	conn.ConnectLock.RLock()
+	defer conn.ConnectLock.RUnlock()
 	return conn.c
 }
 func (conn *Conn) UpdatePrompt(bus *bus.Bus) {
@@ -120,6 +122,7 @@ func (conn *Conn) Connect(bus *bus.Bus) error {
 	}
 	t, err := telnet.NewConn(netconn)
 	if err != nil {
+		netconn.Close()
 		go bus.RaiseServerCloseEvent()
 		return err
 	}
@@ -132,15 +135,23 @@ func (conn *Conn) Connect(bus *bus.Bus) error {
 	}
 	t.OnGA = func() {
 		conn.BufferLock.Lock()
+		if conn.telnet != t {
+			conn.BufferLock.Unlock()
+			return
+		}
 		conn.flushBuffer(bus)
 	}
 	t.OnSubneg = func(data []byte) {
 		conn.BufferLock.Lock()
+		if conn.telnet != t {
+			conn.BufferLock.Unlock()
+			return
+		}
 		conn.flushBuffer(bus)
 		if len(data) > 1 {
 			if data[0] == TTYPE && data[1] == TTYPESend {
 				conn.BufferLock.Lock()
-				if len(ttype) > 0 {
+				if conn.telnet == t && len(ttype) > 0 {
 					data = []byte{TTYPEIs}
 					data = append(data, []byte(ttype[0])...)
 					t.Sub(TTYPE, data...)
@@ -151,24 +162,32 @@ func (conn *Conn) Connect(bus *bus.Bus) error {
 		}
 		bus.HandleSubneg(data)
 	}
-	conn.running.Store(true)
 	bus.ResetConverter()
 	conn.BufferLock.Lock()
+	conn.SendLock.Lock()
 	conn.c = make(chan int)
 	conn.buffer = make([]byte, 0, 1024)
 	conn.telnet = t
 	conn.prompt = []byte{}
+	conn.running.Store(true)
+	conn.SendLock.Unlock()
 	conn.BufferLock.Unlock()
-	go conn.Receiver(bus)
+	go conn.receiver(bus, t)
 	go bus.RaiseConnectedEvent()
 	return nil
 }
 
 // Close :close mud conn
 func (conn *Conn) Close(bus *bus.Bus) error {
+	return conn.closeIfCurrent(bus, nil)
+}
+
+// closeIfCurrent closes only the connection that produced the error. A nil
+// expected connection closes whichever connection is currently active.
+func (conn *Conn) closeIfCurrent(bus *bus.Bus, expected *telnet.Conn) error {
 	conn.ConnectLock.Lock()
 	defer conn.ConnectLock.Unlock()
-	if !conn.running.Load() {
+	if !conn.running.Load() || (expected != nil && conn.telnet != expected) {
 		return nil
 	}
 	conn.running.Store(false)
@@ -195,18 +214,23 @@ func (conn *Conn) flushBuffer(bus *bus.Bus) {
 	bus.HandleConnReceive(buf)
 }
 func (conn *Conn) Receiver(bus *bus.Bus) {
+	conn.SendLock.RLock()
+	t := conn.telnet
+	conn.SendLock.RUnlock()
+	if t != nil {
+		conn.receiver(bus, t)
+	}
+}
+
+func (conn *Conn) receiver(bus *bus.Bus, t *telnet.Conn) {
 	del := byte(10)
 	del2 := byte(13)
 	nop := byte(0)
 	for {
-		running := conn.Connected(bus)
-		if !running {
-			return
-		}
 		var err error
 		var s byte
 		err2 := util.Catch(func() {
-			s, err = conn.telnet.ReadByte()
+			s, err = t.ReadByte()
 		})
 		if err2 != nil {
 			err = err2
@@ -215,26 +239,20 @@ func (conn *Conn) Receiver(bus *bus.Bus) {
 			if !isClosedError(err) {
 				bus.HandleConnError(err)
 			}
-			// conn.RunningLock.Lock()
-			// if conn.running == true {
-			// 	go bus.RaiseServerCloseEvent()
-			// }
-			// conn.RunningLock.Unlock()
-			conn.Close(bus)
+			conn.closeIfCurrent(bus, t)
 
 			return
 		}
 		conn.BufferLock.Lock()
+		if conn.telnet != t {
+			conn.BufferLock.Unlock()
+			return
+		}
 		if s == del2 || s == nop {
 			conn.BufferLock.Unlock()
 			continue
 		}
 		if s == del {
-			if err != nil {
-				conn.BufferLock.Unlock()
-				bus.HandleConnError(err)
-				return
-			}
 			conn.flushBuffer(bus)
 			continue
 		}
@@ -251,7 +269,7 @@ func (conn *Conn) Connected(bus *bus.Bus) bool {
 func (conn *Conn) Buffer(bus *bus.Bus) []byte {
 	conn.BufferLock.RLock()
 	defer conn.BufferLock.RUnlock()
-	return conn.buffer
+	return append([]byte(nil), conn.buffer...)
 }
 func (conn *Conn) Send(bus *bus.Bus, cmd []byte) {
 	conn.SendLock.Lock()

@@ -21,8 +21,8 @@ type Info struct {
 }
 
 func (i *Info) OmitOutput(b *bus.Bus) {
-	i.Lock.RLock()
-	defer i.Lock.RUnlock()
+	i.Lock.Lock()
+	defer i.Lock.Unlock()
 	l := i.Lines.Value
 	if l != nil {
 		l.(*world.Line).OmitFromOutput = true
@@ -31,13 +31,13 @@ func (i *Info) OmitOutput(b *bus.Bus) {
 
 }
 func (i *Info) DeleteLines(b *bus.Bus, count int) {
-	i.Lock.RLock()
-	defer i.Lock.RUnlock()
+	i.Lock.Lock()
 	l := i.Lines.Len()
 	if count > l {
 		count = l
 	}
 	if count <= 0 {
+		i.Lock.Unlock()
 		return
 	}
 	var removed = 0
@@ -46,7 +46,9 @@ func (i *Info) DeleteLines(b *bus.Bus, count int) {
 		i.Lines = i.Lines.Prev()
 		removed++
 	}
-	i.linesUpdated(b)
+	lines := i.lines()
+	i.Lock.Unlock()
+	b.RaiseLinesEvent(lines)
 }
 func (i *Info) Init(b *bus.Bus) {
 	i.Lines = ring.New(b.GetMaxLines())
@@ -70,9 +72,6 @@ func (i *Info) ClientInfo(b *bus.Bus) *world.ClientInfo {
 	return info
 }
 
-func (i *Info) linesUpdated(b *bus.Bus) {
-	b.RaiseLinesEvent(i.lines())
-}
 func (i *Info) lines() []*world.Line {
 	result := []*world.Line{}
 	i.Lines.Next().Do(func(x interface{}) {
@@ -100,8 +99,8 @@ func (i *Info) onPrompt(b *bus.Bus, line *world.Line) {
 	i.Prompt = line
 }
 func (i *Info) onNewLine(b *bus.Bus, line *world.Line) {
-	// i.Lock.Lock()
-	// defer i.Lock.Unlock()
+	i.Lock.Lock()
+	defer i.Lock.Unlock()
 	i.Lines = i.Lines.Next()
 	i.Lines.Value = line
 	if line.Type == world.LineTypeReal {

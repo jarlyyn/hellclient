@@ -1,10 +1,21 @@
 package metronome
 
 import (
+	"modules/world"
 	"modules/world/bus"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestQueueReturnsOnlyCommands(t *testing.T) {
+	m := New()
+	m.append([]*world.Command{{Message: "one"}, {Message: "two"}}, true)
+	m.append([]*world.Command{{Message: "three"}}, false)
+	if got, want := m.Queue(), []string{"one", "two", "three"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Queue() = %v, want %v", got, want)
+	}
+}
 
 func TestCleanRemovesEveryExpiredEntry(t *testing.T) {
 	m := New()

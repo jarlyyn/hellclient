@@ -52,7 +52,7 @@ func init() {
 		s.Handler = a
 		go func() {
 			err := s.ListenAndServe()
-			if err != nil || err != http.ErrServerClosed {
+			if err != nil && err != http.ErrServerClosed {
 				panic(err)
 			}
 		}()

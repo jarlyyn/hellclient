@@ -75,7 +75,7 @@ func (m *Metronome) Space() int {
 func (m *Metronome) Queue() []string {
 	m.Locker.Lock()
 	defer m.Locker.Unlock()
-	result := make([]string, m.queue.Len())
+	result := make([]string, 0, m.queue.Len())
 	for e := m.queue.Front(); e != nil; e = e.Next() {
 		cmds := e.Value.([]*world.Command)
 		for k := range cmds {

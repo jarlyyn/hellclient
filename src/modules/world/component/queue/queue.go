@@ -9,10 +9,11 @@ import (
 )
 
 type Queue struct {
-	Locker  sync.RWMutex
-	Pending bool
-	List    *list.List
-	Timer   *time.Timer
+	Locker     sync.RWMutex
+	Pending    bool
+	List       *list.List
+	Timer      *time.Timer
+	generation uint64
 }
 
 func (c *Queue) InstallTo(b *bus.Bus) {
@@ -55,12 +56,8 @@ func (c *Queue) Flush(b *bus.Bus, force bool) int {
 		}
 		c.List = result
 	}
-	timer := c.Timer
 	if c.List.Len() == 0 {
-		if timer != nil {
-			timer.Stop()
-		}
-		c.Pending = false
+		c.stopTimer()
 	} else if !c.Pending {
 		c.delay(b)
 	}
@@ -90,14 +87,17 @@ func (c *Queue) Append(b *bus.Bus, cmd *world.Command) {
 func (c *Queue) AfterDelay(b *bus.Bus) {
 	c.Locker.Lock()
 	defer c.Locker.Unlock()
+	c.stopTimer()
 	c.send(b)
-	if c.List.Len() == 0 {
-		c.Pending = false
-		if c.Timer != nil {
-			c.Timer.Stop()
-		}
-		c.Timer = nil
+}
+func (c *Queue) afterDelay(b *bus.Bus, generation uint64) {
+	c.Locker.Lock()
+	defer c.Locker.Unlock()
+	if !c.Pending || c.generation != generation {
+		return
 	}
+	c.stopTimer()
+	c.send(b)
 }
 func (c *Queue) send(b *bus.Bus) {
 	if c.List.Len() != 0 {
@@ -112,25 +112,35 @@ func (c *Queue) send(b *bus.Bus) {
 
 }
 func (c *Queue) delay(b *bus.Bus) {
+	if c.List.Len() == 0 {
+		return
+	}
 	delay := b.GetQueueDelay()
 	if delay > 0 {
 		c.Pending = true
+		c.generation++
+		generation := c.generation
 		c.Timer = time.AfterFunc(time.Duration(delay)*time.Millisecond, func() {
-			c.AfterDelay(b)
+			c.afterDelay(b, generation)
 		})
 	} else {
 		c.send(b)
 	}
 }
 
-func (c *Queue) onDelayUpdate(b *bus.Bus) {
-	c.Locker.Lock()
-	defer c.Locker.Unlock()
+func (c *Queue) stopTimer() {
+	c.generation++
 	c.Pending = false
 	if c.Timer != nil {
 		c.Timer.Stop()
 		c.Timer = nil
 	}
+}
+
+func (c *Queue) onDelayUpdate(b *bus.Bus) {
+	c.Locker.Lock()
+	defer c.Locker.Unlock()
+	c.stopTimer()
 	c.delay(b)
 
 }
