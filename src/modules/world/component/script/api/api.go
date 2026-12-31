@@ -491,6 +491,19 @@ func (a *API) SetAliasOption(name string, option string, value string) int {
 	return EOK
 }
 
+func applyTriggerFlags(trigger *world.Trigger, flags int) {
+	trigger.Enabled = flags&world.TriggerFlagEnabled != 0
+	trigger.OmitFromLog = flags&world.TriggerFlagOmitFromLog != 0
+	trigger.OmitFromOutput = flags&world.TriggerFlagOmitFromOutput != 0
+	trigger.KeepEvaluating = flags&world.TriggerFlagKeepEvaluating != 0
+	trigger.IgnoreCase = flags&world.TriggerFlagIgnoreCase != 0
+	trigger.Regexp = flags&world.TriggerFlagRegularExpression != 0
+	trigger.ExpandVariables = flags&world.TriggerFlagExpandVariables != 0
+	trigger.Temporary = flags&world.TriggerFlagTemporary != 0
+	trigger.WildcardLowerCase = flags&world.TriggerFlagLowercaseWildcard != 0
+	trigger.OneShot = flags&world.TriggerFlagOneShot != 0
+}
+
 func (a *API) AddTrigger(triggerName string, match string, responseText string, flags int, colour int, wildcard int, soundFileName string, scriptName string) int {
 	if match == "" {
 		return ETriggerCannotBeEmpty
@@ -502,13 +515,7 @@ func (a *API) AddTrigger(triggerName string, match string, responseText string, 
 	trigger.Colour = colour
 	trigger.SoundFileName = soundFileName
 	trigger.Script = scriptName
-	trigger.Enabled = flags&world.TriggerFlagEnabled != 0
-	trigger.KeepEvaluating = flags&world.TriggerFlagKeepEvaluating != 0
-	trigger.IgnoreCase = flags&world.TriggerFlagIgnoreCase != 0
-	trigger.OmitFromLog = flags&world.TriggerFlagOmitFromLog != 0
-	trigger.Regexp = flags&world.TriggerFlagRegularExpression != 0
-	trigger.ExpandVariables = flags&world.TriggerFlagExpandVariables != 0
-	trigger.Temporary = flags&world.TriggerFlagTemporary != 0
+	applyTriggerFlags(trigger, flags)
 	trigger.SetByUser(false)
 	ok := a.Bus.AddTrigger(trigger, flags&world.TriggerFlagReplace != 0)
 	if !ok {
@@ -530,13 +537,7 @@ func (a *API) AddTriggerEx(triggerName string, match string, responseText string
 	trigger.SendTo = sendTo
 	trigger.Sequence = sequence
 	trigger.Script = scriptName
-	trigger.Enabled = flags&world.TriggerFlagEnabled != 0
-	trigger.KeepEvaluating = flags&world.TriggerFlagKeepEvaluating != 0
-	trigger.IgnoreCase = flags&world.TriggerFlagIgnoreCase != 0
-	trigger.OmitFromLog = flags&world.TriggerFlagOmitFromLog != 0
-	trigger.Regexp = flags&world.TriggerFlagRegularExpression != 0
-	trigger.ExpandVariables = flags&world.TriggerFlagExpandVariables != 0
-	trigger.Temporary = flags&world.TriggerFlagTemporary != 0
+	applyTriggerFlags(trigger, flags)
 	trigger.SetByUser(false)
 	ok := a.Bus.AddTrigger(trigger, flags&world.TriggerFlagReplace != 0)
 	if !ok {
