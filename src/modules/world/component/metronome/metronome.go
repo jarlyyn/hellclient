@@ -20,7 +20,7 @@ type Metronome struct {
 	queue    *list.List
 	sent     *list.List
 	interval time.Duration
-	tickerC  chan int
+	tickerC  chan struct{}
 }
 
 func (m *Metronome) Tick() time.Duration {
@@ -171,11 +171,12 @@ func (m *Metronome) clean() {
 	t := time.Now()
 	e := m.sent.Front()
 	for e != nil {
+		next := e.Next()
 		sent := e.Value.(*time.Time)
 		if t.Sub(*sent) > m.gettick() {
 			m.sent.Remove(e)
 		}
-		e = e.Next()
+		e = next
 	}
 }
 func (m *Metronome) Play(bus *bus.Bus) {
@@ -230,28 +231,29 @@ func (m *Metronome) Interval() time.Duration {
 }
 func (m *Metronome) startTicker(b *bus.Bus) {
 	m.stopTicker()
-	m.tickerC = make(chan int)
-	go m.nexttick(b)
-}
-func (m *Metronome) nexttick(b *bus.Bus) {
-	m.Locker.Lock()
 	interval := m.interval
 	if interval <= 0 {
 		interval = DefaultCheckInterval
 	}
-	t := time.NewTimer(interval)
-	m.Locker.Unlock()
-	select {
-	case <-m.tickerC:
-		t.Stop()
-	case <-t.C:
-		go m.Play(b)
-		go m.nexttick(b)
+	m.tickerC = make(chan struct{})
+	go m.nexttick(b, m.tickerC, interval)
+}
+func (m *Metronome) nexttick(b *bus.Bus, done <-chan struct{}, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-t.C:
+			m.play(b)
+		}
 	}
 }
 func (m *Metronome) stopTicker() {
 	if m.tickerC != nil {
 		close(m.tickerC)
+		m.tickerC = nil
 	}
 }
 func (m *Metronome) InstallTo(b *bus.Bus) {

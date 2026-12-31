@@ -61,8 +61,8 @@ func (c *Queue) Flush(b *bus.Bus, force bool) int {
 			timer.Stop()
 		}
 		c.Pending = false
-	} else {
-		c.Append(b, nil)
+	} else if !c.Pending {
+		c.delay(b)
 	}
 	return l
 }

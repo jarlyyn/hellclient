@@ -59,7 +59,7 @@ func (t *Timers) loadTimer(timer *Timer) {
 		t.Temporary[ti.ID] = timer
 	}
 	if ti.Enabled {
-		timer.start()
+		timer.Start()
 	}
 }
 func (t *Timers) addTimer(ti *world.Timer) bool {
@@ -92,7 +92,6 @@ func (t *Timers) removeTimer(id string) bool {
 	if ti == nil {
 		return false
 	}
-	go ti.Stop()
 	return true
 }
 
@@ -122,7 +121,7 @@ func (t *Timers) unloadTimer(id string) *Timer {
 	if ti.Data.Temporary {
 		delete(t.Temporary, ti.Data.ID)
 	}
-	ti.stop()
+	ti.Stop()
 	return ti
 }
 func (t *Timers) RemoveTimer(id string) bool {
@@ -162,8 +161,8 @@ func (t *Timers) DeleteTimerGroup(group string, byUser bool) int {
 }
 func (t *Timers) EnableTimerByName(name string, enabled bool) bool {
 	t.Locker.Lock()
+	defer t.Locker.Unlock()
 	ti := t.Named[name]
-	t.Locker.Unlock()
 	if ti == nil {
 		return false
 	}
@@ -256,18 +255,23 @@ func (t *Timers) GetTimerInfo(name string, infotype int) (string, bool, bool) {
 
 func (t *Timers) SetTimerOption(name string, option string, value string) (bool, bool, bool) {
 	t.Locker.Lock()
+	defer t.Locker.Unlock()
 	ti := t.Named[name]
-	t.Locker.Unlock()
 
 	if ti == nil {
 		return false, false, false
 	}
+	oldGroup := ti.Data.Group
 	result, ok := ti.SetOption(option, value)
 	if result && ok {
-		t.Locker.Lock()
 		t.unloadTimer(ti.Data.ID)
+		if oldGroup != ti.Data.Group && oldGroup != "" {
+			delete(t.Grouped[oldGroup], ti.Data.ID)
+			if len(t.Grouped[oldGroup]) == 0 {
+				delete(t.Grouped, oldGroup)
+			}
+		}
 		t.loadTimer(ti)
-		t.Locker.Unlock()
 	}
 	return result, ok, true
 }
@@ -328,7 +332,9 @@ func (t *Timers) DoUpdateTimer(ti *world.Timer) int {
 		return world.UpdateFailDuplicateName
 	}
 	t.unloadTimer(old.Data.ID)
+	old.Locker.Lock()
 	old.Data = ti
+	old.Locker.Unlock()
 	t.loadTimer(old)
 	return world.UpdateOK
 }

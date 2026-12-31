@@ -8,25 +8,42 @@ import (
 )
 
 type Timer struct {
-	Locker sync.RWMutex
-	Data   *world.Timer
-	Timer  *time.Timer
-	OnFire func(*world.Timer)
+	Locker     sync.RWMutex
+	Data       *world.Timer
+	Timer      *time.Timer
+	OnFire     func(*world.Timer)
+	active     bool
+	generation uint64
 }
 
-func (t *Timer) onFire() {
+func (t *Timer) onFire(generation uint64) {
 	t.Locker.Lock()
+	if !t.active || t.generation != generation {
+		t.Locker.Unlock()
+		return
+	}
 	data := *t.Data
 	t.Timer = nil
+	if data.OneShot {
+		t.active = false
+	}
 	t.Locker.Unlock()
 	t.OnFire(&data)
-	if !t.Data.OneShot {
-		t.Start()
+	t.Locker.Lock()
+	defer t.Locker.Unlock()
+	if t.active && t.generation == generation {
+		t.schedule()
 	}
 }
+func (t *Timer) schedule() {
+	generation := t.generation
+	t.Timer = time.AfterFunc(t.Data.GetDuration(), func() { t.onFire(generation) })
+}
 func (t *Timer) start() {
-	if t.Timer == nil {
-		t.Timer = time.AfterFunc(t.Data.GetDuration(), t.onFire)
+	if !t.active {
+		t.active = true
+		t.generation++
+		t.schedule()
 	}
 }
 func (t *Timer) Start() {
@@ -35,6 +52,8 @@ func (t *Timer) Start() {
 	t.start()
 }
 func (t *Timer) stop() {
+	t.active = false
+	t.generation++
 	if t.Timer != nil {
 		t.Timer.Stop()
 		t.Timer = nil
@@ -49,7 +68,7 @@ func (t *Timer) Stop() {
 func (t *Timer) Reset() {
 	t.Locker.Lock()
 	defer t.Locker.Unlock()
-	if t.Timer != nil {
+	if t.active {
 		t.stop()
 		t.start()
 	}
